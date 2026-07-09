@@ -113,7 +113,7 @@ def extract_article_body(raw_text: str) -> str:
             body_start = index + 1
             break
 
-    body_end = _find_comment_section_start(lines)
+    body_end = _find_comment_section_start(lines, start_index=body_start)
     if body_end is None or body_end <= body_start:
         body_end = len(lines)
 
@@ -175,17 +175,17 @@ def _is_body_noise_line(line: str) -> bool:
     return False
 
 
-def _find_comment_section_start(lines: list[str]) -> int | None:
-    for index, line in enumerate(lines):
+def _find_comment_section_start(lines: list[str], start_index: int = 0) -> int | None:
+    for index, line in enumerate(lines[start_index:], start=start_index):
+        if re.fullmatch(r"댓글\s*\d+", line):
+            return index
+
+    for index, line in enumerate(lines[start_index:], start=start_index):
         if line != "댓글":
             continue
 
         lookahead = [candidate for candidate in lines[index + 1 : index + 5] if candidate]
         if lookahead and _is_comment_time_line(lookahead[0]):
-            return index
-
-    for index, line in enumerate(lines):
-        if re.fullmatch(r"댓글\s*\d+", line):
             return index
 
     return None
