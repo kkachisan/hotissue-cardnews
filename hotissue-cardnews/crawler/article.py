@@ -38,8 +38,7 @@ class ArticleCrawler:
         article_dir.mkdir(parents=True, exist_ok=True)
 
         raw_text, body_image_urls = self._read_article(article.readUrl)
-        body_path = article_dir / "article_body.txt"
-        body_path.write_text(raw_text, encoding="utf-8")
+        (article_dir / "article_body.txt").write_text(raw_text, encoding="utf-8")
 
         body_text = extract_article_body(raw_text)
         (article_dir / "body_text.txt").write_text(body_text, encoding="utf-8")
@@ -104,8 +103,8 @@ class ArticleCrawler:
 
 
 def extract_article_body(raw_text: str) -> str:
-    """Extract only the post body between '게시글 본문내용' and comments."""
-    lines = [_clean_comment_line(line) for line in raw_text.splitlines()]
+    """Extract only the post body between '게시글 본문내용' and the comment header."""
+    lines = [_clean_line(line) for line in raw_text.splitlines()]
 
     body_start = 0
     for index, line in enumerate(lines):
@@ -113,9 +112,8 @@ def extract_article_body(raw_text: str) -> str:
             body_start = index + 1
             break
 
-    body_end = _find_comment_section_start(lines, start_index=body_start)
-    if body_end is None or body_end <= body_start:
-        body_end = len(lines)
+    comment_header = _find_comment_header(lines, start_index=body_start)
+    body_end = comment_header[0] if comment_header else len(lines)
 
     body_lines = [
         line
@@ -125,90 +123,86 @@ def extract_article_body(raw_text: str) -> str:
     return "\n".join(body_lines).strip()
 
 
-def extract_top_comments(body_text: str, limit: int = 10) -> list[dict[str, str | int]]:
-    """Extract likely comments from text after the article comment section."""
-    lines = [_clean_comment_line(line) for line in body_text.splitlines()]
-    start_index = _find_comment_section_start(lines)
-    if start_index is None:
+def extract_top_comments(raw_text: str, limit: int = 10) -> list[dict[str, str | int]]:
+    """Extract comments after '댓글N / 추천해요N / 스크랩N / 댓글'."""
+    lines = [_clean_line(line) for line in raw_text.splitlines()]
+    comment_header = _find_comment_header(lines)
+    if comment_header is None:
         return []
 
+    _, comments_label_index = comment_header
     comments: list[dict[str, str | int]] = []
     seen: set[str] = set()
+    index = comments_label_index + 1
 
-    for line in lines[start_index + 1 :]:
+    while index < len(lines) and len(comments) < limit:
+        line = lines[index]
         if _is_comment_section_end(line):
             break
-        if _is_comment_meta_line(line):
-            continue
-        if not _is_comment_candidate(line):
-            continue
-        if line in seen:
+
+        if not _is_comment_time_line(line):
+            index += 1
             continue
 
-        seen.add(line)
-        comments.append({"index": len(comments) + 1, "text": line})
-        if len(comments) >= limit:
+        index += 1
+        while index < len(lines) and not lines[index]:
+            index += 1
+
+        if index >= len(lines):
             break
+
+        comment_text = lines[index]
+        if _is_comment_section_end(comment_text):
+            break
+
+        if _is_comment_candidate(comment_text) and comment_text not in seen:
+            seen.add(comment_text)
+            comments.append({"index": len(comments) + 1, "text": comment_text})
+
+        index += 1
 
     return comments
 
 
-def _is_body_noise_line(line: str) -> bool:
-    noise_exact = {
-        "추천해요0",
-        "스크랩",
-        "북마크",
-        "공유하기",
-        "기능 더보기",
-        "복사",
-    }
-    if line in noise_exact:
-        return True
-
-    noise_prefixes = ("스크",)
-    if line.startswith(noise_prefixes):
-        return True
-
-    if re.fullmatch(r"댓글\s*\d+", line):
-        return True
-
-    return False
-
-
-def _find_comment_section_start(lines: list[str], start_index: int = 0) -> int | None:
-    for index, line in enumerate(lines[start_index:], start=start_index):
-        if re.fullmatch(r"댓글\s*\d+", line):
-            return index
-
-    for index, line in enumerate(lines[start_index:], start=start_index):
-        if line != "댓글":
+def _find_comment_header(lines: list[str], start_index: int = 0) -> tuple[int, int] | None:
+    """Return indexes for the comment count line and the final '댓글' label."""
+    for index in range(start_index, len(lines) - 3):
+        if not re.fullmatch(r"댓글\s*\d+", lines[index]):
             continue
-
-        lookahead = [candidate for candidate in lines[index + 1 : index + 5] if candidate]
-        if lookahead and _is_comment_time_line(lookahead[0]):
-            return index
+        if not re.fullmatch(r"추천해요\s*\d+", lines[index + 1]):
+            continue
+        if not re.fullmatch(r"스크랩\s*\d*", lines[index + 2]):
+            continue
+        if lines[index + 3] != "댓글":
+            continue
+        return index, index + 3
 
     return None
 
 
-def _clean_comment_line(line: str) -> str:
+def _clean_line(line: str) -> str:
     line = re.sub(r"\s+", " ", line).strip()
     return line.strip("ㆍ·|")
 
 
-def _is_comment_meta_line(line: str) -> bool:
-    if not line:
+def _is_body_noise_line(line: str) -> bool:
+    if line in {"북마크", "공유하기", "기능 더보기", "복사"}:
         return True
-
-    return bool(
-        _is_comment_time_line(line)
-        or re.fullmatch(r"\d{4}\.\d{1,2}\.\d{1,2}", line)
-        or re.fullmatch(r"\d+\s*(분|시간|일)\s*전", line)
-    )
+    if re.fullmatch(r"댓글\s*\d+", line):
+        return True
+    if re.fullmatch(r"추천해요\s*\d+", line):
+        return True
+    if re.fullmatch(r"스크랩\s*\d*", line):
+        return True
+    return False
 
 
 def _is_comment_time_line(line: str) -> bool:
-    return bool(re.fullmatch(r"\d{1,2}:\d{2}(\s*새글)?", line))
+    return bool(
+        re.fullmatch(r"\d{1,2}:\d{2}(\s*새글)?", line)
+        or re.fullmatch(r"\d{2}\.\d{1,2}\.\d{1,2}\s+\d{1,2}:\d{2}(\s*새글)?", line)
+        or re.fullmatch(r"\d{4}\.\d{1,2}\.\d{1,2}\s+\d{1,2}:\d{2}(\s*새글)?", line)
+    )
 
 
 def _is_comment_section_end(line: str) -> bool:
@@ -225,49 +219,12 @@ def _is_comment_section_end(line: str) -> bool:
 
 
 def _is_comment_candidate(line: str) -> bool:
-    if len(line) < 8:
+    if len(line) < 2:
         return False
-
-    blocked_exact = {
-        "댓글",
-        "답글",
-        "댓글쓰기",
-        "댓글 쓰기",
-        "등록",
-        "삭제",
-        "수정",
-        "신고",
-        "공유",
-        "좋아요",
-        "이전글",
-        "다음글",
-        "추천해요0",
-        "스크랩",
-        "북마크",
-    }
-    if line in blocked_exact:
+    if _is_comment_time_line(line):
         return False
-
-    blocked_keywords = (
-        "더보기",
-        "접기",
-        "작성자",
-        "운영자",
-        "카페앱",
-        "로그인",
-        "댓글을 입력",
-        "게시글 본문내용",
-        "댓글수",
-        "조회 ",
-        "추천 ",
-    )
-    if any(keyword in line for keyword in blocked_keywords):
-        return False
-
-    if _is_comment_meta_line(line):
-        return False
-
     if re.fullmatch(r"[\d\s.:/-]+", line):
         return False
-
+    if line in {"댓글", "답글", "등록", "삭제", "수정", "신고"}:
+        return False
     return True
