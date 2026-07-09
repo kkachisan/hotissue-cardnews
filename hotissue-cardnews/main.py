@@ -1,48 +1,37 @@
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import typer
 from loguru import logger
 
-from ai.content_planner import ContentPlanner
 from config import settings
-from crawler.daum_cafe import DaumCafeCrawler
-from renderer.card_renderer import CardNewsRenderer
+from crawler.article import ArticleCrawler
+from crawler.ranking import RankingCrawler
 
-app = typer.Typer(help="Create Instagram card news from hot Daum Cafe posts.")
+app = typer.Typer(help="Collect Daum Cafe hot article text and images.")
 
 
 @app.command()
-def run(
-    limit: int = typer.Option(5, help="Maximum number of posts to collect."),
-    render: bool = typer.Option(True, help="Render card images after planning."),
-) -> None:
-    """Run the default crawl -> plan -> render pipeline."""
+def run() -> None:
+    """Test one article from the Daum Cafe TOP10 ranking."""
     settings.ensure_directories()
 
-    crawler = DaumCafeCrawler()
-    planner = ContentPlanner()
-    renderer = CardNewsRenderer()
+    ranking_crawler = RankingCrawler()
+    article_crawler = ArticleCrawler()
 
-    logger.info("Collecting hot posts from Daum Cafe")
-    posts = crawler.fetch_hot_posts(limit=limit)
+    logger.info("Fetching Daum Cafe TOP10 ranking")
+    ranking = ranking_crawler.fetch_top10()
+    if not ranking:
+        raise RuntimeError("No ranking articles were returned from Daum Cafe.")
 
-    logger.info("Planning card news content")
-    card_news_items = [planner.create_card_news(post) for post in posts]
+    article = ranking[0]
+    logger.info("Testing rank #{}: {}", article.rank, article.title)
 
-    data_path = settings.output_dir / "card_news_data.json"
-    data_path.write_text(
-        json.dumps([item.model_dump() for item in card_news_items], ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    logger.info("Saved shared content data: {}", data_path)
+    result = article_crawler.collect(article)
 
-    if render:
-        for item in card_news_items:
-            renderer.render(item)
-        logger.info("Rendered card news images to {}", settings.output_dir)
+    logger.info("Saved body text: {}", settings.output_data_dir / "article_body.txt")
+    if result.thumbnail_path:
+        logger.info("Saved thumbnail: {}", result.thumbnail_path)
+    logger.info("Saved {} article images: {}", len(result.image_paths), settings.output_images_dir)
 
 
 if __name__ == "__main__":
