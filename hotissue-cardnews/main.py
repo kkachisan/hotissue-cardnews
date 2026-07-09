@@ -5,6 +5,7 @@ import json
 import typer
 from loguru import logger
 
+from ai.input_builder import GPTInputBuilder
 from config import settings
 from crawler.article import ArticleCrawler
 from crawler.ranking import RankingCrawler
@@ -48,6 +49,9 @@ def run() -> None:
             len(result.image_paths),
             len(result.comments),
         )
+
+    gpt_input_path = GPTInputBuilder().save()
+    logger.info("Saved GPT input: {}", gpt_input_path)
 
 
 if __name__ == "__main__":
