@@ -20,6 +20,7 @@ from crawler.ranking import RankingArticle
 @dataclass(frozen=True)
 class ArticleResult:
     body_text: str
+    raw_text: str
     image_paths: list[Path]
     comments: list[dict[str, str | int]]
     article_dir: Path
@@ -36,12 +37,15 @@ class ArticleCrawler:
         settings.ensure_directories()
         article_dir.mkdir(parents=True, exist_ok=True)
 
-        body_text, body_image_urls = self._read_article(article.readUrl)
+        raw_text, body_image_urls = self._read_article(article.readUrl)
         body_path = article_dir / "article_body.txt"
-        body_path.write_text(body_text, encoding="utf-8")
+        body_path.write_text(raw_text, encoding="utf-8")
+
+        body_text = extract_article_body(raw_text)
+        (article_dir / "body_text.txt").write_text(body_text, encoding="utf-8")
 
         image_paths = self._download_body_images(body_image_urls, article_dir)
-        comments = extract_top_comments(body_text, limit=10)
+        comments = extract_top_comments(raw_text, limit=10)
         (article_dir / "comments.json").write_text(
             json.dumps(comments, ensure_ascii=False, indent=2),
             encoding="utf-8",
@@ -49,6 +53,7 @@ class ArticleCrawler:
 
         return ArticleResult(
             body_text=body_text,
+            raw_text=raw_text,
             image_paths=image_paths,
             comments=comments,
             article_dir=article_dir,
@@ -98,6 +103,28 @@ class ArticleCrawler:
         path.write_bytes(response.content)
 
 
+def extract_article_body(raw_text: str) -> str:
+    """Extract only the post body between '게시글 본문내용' and comments."""
+    lines = [_clean_comment_line(line) for line in raw_text.splitlines()]
+
+    body_start = 0
+    for index, line in enumerate(lines):
+        if line == "게시글 본문내용":
+            body_start = index + 1
+            break
+
+    body_end = _find_comment_section_start(lines)
+    if body_end is None or body_end <= body_start:
+        body_end = len(lines)
+
+    body_lines = [
+        line
+        for line in lines[body_start:body_end]
+        if line and not _is_body_noise_line(line)
+    ]
+    return "\n".join(body_lines).strip()
+
+
 def extract_top_comments(body_text: str, limit: int = 10) -> list[dict[str, str | int]]:
     """Extract likely comments from text after the article comment section."""
     lines = [_clean_comment_line(line) for line in body_text.splitlines()]
@@ -124,6 +151,28 @@ def extract_top_comments(body_text: str, limit: int = 10) -> list[dict[str, str 
             break
 
     return comments
+
+
+def _is_body_noise_line(line: str) -> bool:
+    noise_exact = {
+        "추천해요0",
+        "스크랩",
+        "북마크",
+        "공유하기",
+        "기능 더보기",
+        "복사",
+    }
+    if line in noise_exact:
+        return True
+
+    noise_prefixes = ("스크",)
+    if line.startswith(noise_prefixes):
+        return True
+
+    if re.fullmatch(r"댓글\s*\d+", line):
+        return True
+
+    return False
 
 
 def _find_comment_section_start(lines: list[str]) -> int | None:
