@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import typer
 from loguru import logger
 
@@ -12,7 +14,7 @@ app = typer.Typer(help="Collect Daum Cafe hot article text and images.")
 
 @app.command()
 def run() -> None:
-    """Test one article from the Daum Cafe TOP10 ranking."""
+    """Collect article text, images, and comments for the full TOP10 ranking."""
     settings.ensure_directories()
 
     ranking_crawler = RankingCrawler()
@@ -23,15 +25,29 @@ def run() -> None:
     if not ranking:
         raise RuntimeError("No ranking articles were returned from Daum Cafe.")
 
-    article = ranking[0]
-    logger.info("Testing rank #{}: {}", article.rank, article.title)
+    ranking_with_folders = []
+    for article in ranking:
+        article_dir = settings.output_articles_dir / f"rank_{article.rank:02d}"
+        article_with_folder = article.with_local_folder(article_dir)
+        ranking_with_folders.append(article_with_folder)
 
-    result = article_crawler.collect(article)
+    ranking_path = settings.output_articles_dir / "ranking.json"
+    ranking_path.write_text(
+        json.dumps([article.to_json() for article in ranking_with_folders], ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    logger.info("Saved ranking: {}", ranking_path)
 
-    logger.info("Saved body text: {}", settings.output_data_dir / "article_body.txt")
-    if result.thumbnail_path:
-        logger.info("Saved thumbnail: {}", result.thumbnail_path)
-    logger.info("Saved {} article images: {}", len(result.image_paths), settings.output_images_dir)
+    for article in ranking_with_folders:
+        article_dir = settings.output_articles_dir / f"rank_{article.rank:02d}"
+        logger.info("Collecting rank #{}: {}", article.rank, article.title)
+        result = article_crawler.collect(article, article_dir)
+        logger.info(
+            "Saved rank #{}: body, {} images, {} comments",
+            article.rank,
+            len(result.image_paths),
+            len(result.comments),
+        )
 
 
 if __name__ == "__main__":

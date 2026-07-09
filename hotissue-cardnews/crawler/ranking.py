@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -12,9 +13,24 @@ from config import settings
 class RankingArticle:
     rank: int
     title: str
-    commentCount: int
     readUrl: str
-    thumbnail: str | None
+    local_folder: str = ""
+
+    def to_json(self) -> dict[str, str | int]:
+        return {
+            "rank": self.rank,
+            "title": self.title,
+            "readUrl": self.readUrl,
+            "local_folder": self.local_folder,
+        }
+
+    def with_local_folder(self, local_folder: Path) -> RankingArticle:
+        return RankingArticle(
+            rank=self.rank,
+            title=self.title,
+            readUrl=self.readUrl,
+            local_folder=str(local_folder),
+        )
 
 
 class RankingCrawler:
@@ -61,7 +77,5 @@ class RankingCrawler:
         return RankingArticle(
             rank=int(item.get("rank") or item.get("ranking") or fallback_rank),
             title=str(item.get("title") or ""),
-            commentCount=int(item.get("commentCount") or item.get("commentCnt") or 0),
             readUrl=str(item.get("readUrl") or item.get("url") or ""),
-            thumbnail=item.get("thumbnail") or item.get("thumbnailUrl"),
         )

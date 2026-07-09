@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     output_dir: Path = project_root / "output"
     output_data_dir: Path = output_dir / "data"
     output_images_dir: Path = output_dir / "images"
+    output_articles_dir: Path = output_dir / "articles"
     assets_dir: Path = project_root / "assets"
     templates_dir: Path = project_root / "templates"
 
@@ -38,6 +39,7 @@ class Settings(BaseSettings):
             self.output_dir,
             self.output_data_dir,
             self.output_images_dir,
+            self.output_articles_dir,
             self.assets_dir,
             self.templates_dir,
         ):
