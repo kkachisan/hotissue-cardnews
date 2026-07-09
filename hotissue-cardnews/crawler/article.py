@@ -103,7 +103,7 @@ class ArticleCrawler:
 
 
 def extract_article_body(raw_text: str) -> str:
-    """Extract only the post body between '게시글 본문내용' and the comment header."""
+    """Extract only the post body between '게시글 본문내용' and '댓글N/추천해요N/스크랩N'."""
     lines = [_clean_line(line) for line in raw_text.splitlines()]
 
     body_start = 0
@@ -112,8 +112,8 @@ def extract_article_body(raw_text: str) -> str:
             body_start = index + 1
             break
 
-    comment_header = _find_comment_header(lines, start_index=body_start)
-    body_end = comment_header[0] if comment_header else len(lines)
+    reaction_summary_index = _find_reaction_summary(lines, start_index=body_start)
+    body_end = reaction_summary_index if reaction_summary_index is not None else len(lines)
 
     body_lines = [
         line
@@ -166,16 +166,29 @@ def extract_top_comments(raw_text: str, limit: int = 10) -> list[dict[str, str |
 
 def _find_comment_header(lines: list[str], start_index: int = 0) -> tuple[int, int] | None:
     """Return indexes for the comment count line and the final '댓글' label."""
-    for index in range(start_index, len(lines) - 3):
+    summary_index = _find_reaction_summary(lines, start_index=start_index)
+    if summary_index is None:
+        return None
+
+    comments_label_index = summary_index + 3
+    if comments_label_index >= len(lines):
+        return None
+    if lines[comments_label_index] != "댓글":
+        return None
+
+    return summary_index, comments_label_index
+
+
+def _find_reaction_summary(lines: list[str], start_index: int = 0) -> int | None:
+    """Find '댓글N / 추천해요N / 스크랩N', which ends the post body."""
+    for index in range(start_index, len(lines) - 2):
         if not re.fullmatch(r"댓글\s*\d+", lines[index]):
             continue
         if not re.fullmatch(r"추천해요\s*\d+", lines[index + 1]):
             continue
         if not re.fullmatch(r"스크랩\s*\d*", lines[index + 2]):
             continue
-        if lines[index + 3] != "댓글":
-            continue
-        return index, index + 3
+        return index
 
     return None
 
