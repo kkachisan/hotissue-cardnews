@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from config import settings
+from renderer.image_cleaner import clean_all_article_images
 
 
 class GPTInputBuilder:
@@ -17,10 +18,11 @@ class GPTInputBuilder:
     def build(self) -> dict[str, Any]:
         ranking_path = settings.output_articles_dir / "ranking.json"
         ranking = json.loads(ranking_path.read_text(encoding="utf-8"))
+        clean_images = clean_all_article_images()
 
         return {
             "update_label": self.update_label,
-            "articles": [self._build_article(article) for article in ranking],
+            "articles": [self._build_article(article, clean_images) for article in ranking],
         }
 
     def save(self, output_path: Path | None = None) -> Path:
@@ -30,9 +32,10 @@ class GPTInputBuilder:
         output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         return output_path
 
-    def _build_article(self, article: dict[str, Any]) -> dict[str, Any]:
+    def _build_article(self, article: dict[str, Any], clean_images: dict[str, list[str]]) -> dict[str, Any]:
         article_dir = Path(article["local_folder"])
         comments = self._read_comments(article_dir / "comments.json")
+        images = clean_images.get(article_dir.name, [])
 
         return {
             "rank": article["rank"],
@@ -40,7 +43,7 @@ class GPTInputBuilder:
             "readUrl": article["readUrl"],
             "body_text": (article_dir / "body_text.txt").read_text(encoding="utf-8"),
             "comments": comments[:10],
-            "images": [self._to_output_path(path) for path in sorted(article_dir.glob("article_*.jpg"))],
+            "images": images,
         }
 
     def _read_comments(self, comments_path: Path) -> list[str]:

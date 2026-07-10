@@ -7,6 +7,7 @@ from typing import Any
 from openai import OpenAI
 
 from ai.prompt import ANALYZER_PROMPT, EDITOR_PROMPT
+from ai.plan_validator import validate_card_plan, validate_ranking_card
 from config import settings
 
 DEFAULT_MODEL = "gpt-4o-mini"
@@ -55,6 +56,7 @@ class Summarizer:
             try:
                 analyzer_result = self.analyze(article)
                 editor_result = self.edit(article, analyzer_result)
+                editor_result = validate_ranking_card(editor_result, article=article)
                 ranking_cards.append(editor_result)
                 print(f"[rank {rank}] summarized")
             except Exception as exc:
@@ -76,6 +78,7 @@ class Summarizer:
                 "body": "지금 가장 뜨거운 커뮤니티 글만 모아옵니다.",
             },
         }
+        card_plan = validate_card_plan(card_plan, gpt_input=gpt_input)
 
         settings.ensure_directories()
         output_path.write_text(json.dumps(card_plan, ensure_ascii=False, indent=2), encoding="utf-8")
